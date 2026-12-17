@@ -23,28 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar rclone
-        run: curl -fsSL https://rclone.org/install.sh | sudo bash
-
-      - name: Conectar con Google Drive
-        env:
-          RCLONE_DRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
-        run: |
-          if [ -z "$RCLONE_DRIVE_TOKEN" ]; then
-            echo "::error::Falta el secreto RCLONE_DRIVE_TOKEN. Mira el README."; exit 1
-          fi
-          mkdir -p ~/.config/rclone
-          {
-            echo "[gdrive]"
-            echo "type = drive"
-            echo "scope = drive"
-            echo "token = $RCLONE_DRIVE_TOKEN"
-          } > ~/.config/rclone/rclone.conf
-          rclone about gdrive: >/dev/null
-
       - name: Respaldar repositorios
         env:
           GH_TOKEN: ${{ secrets.BACKUP_GITHUB_TOKEN }}
-          DRIVE_DESTINO: "gdrive:Respaldo GitHub"
+          DRIVE_APP_URL: ${{ secrets.DRIVE_APP_URL }}
+          DRIVE_APP_CLAVE: ${{ secrets.DRIVE_APP_CLAVE }}
           SOLO_REPOS: ${{ inputs.solo_repos }}
         run: ./scripts/respaldar.sh

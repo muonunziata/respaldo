@@ -17,7 +17,7 @@ del botón (por ejemplo `wakoo, prymebase`).
 
 ## Configuración (solo una vez)
 
-La app necesita dos secretos en **Settings → Secrets and variables → Actions → New repository secret**.
+La app necesita tres secretos en **Settings → Secrets and variables → Actions → New repository secret**.
 
 ### 1. `BACKUP_GITHUB_TOKEN`: para leer tus repos
 
@@ -27,17 +27,25 @@ La app necesita dos secretos en **Settings → Secrets and variables → Actions
 4. **Permissions → Repository permissions → Contents**: *Read-only* (Metadata se marca sola).
 5. Genera el token, cópialo y guárdalo como secreto `BACKUP_GITHUB_TOKEN`.
 
-### 2. `RCLONE_DRIVE_TOKEN`: para escribir en tu Google Drive
+### 2. El puente con Google Drive (todo en el navegador)
 
-1. Instala rclone en tu computadora: https://rclone.org/downloads/
-   (en Mac: `brew install rclone`; en Windows: `winget install Rclone.Rclone`).
-2. En una terminal ejecuta:
-   ```
-   rclone authorize "drive"
-   ```
-3. Se abre el navegador: entra con tu cuenta de Google y acepta.
-4. La terminal muestra un texto entre `--->` y `<---End paste` que empieza por `{"access_token":...}`.
-   Copia ese texto completo (la línea con las llaves) y guárdalo como secreto `RCLONE_DRIVE_TOKEN`.
+1. Abre https://script.new con tu cuenta de Google. Se crea un proyecto de Apps Script.
+2. Ponle de nombre `Respaldo GitHub` (arriba a la izquierda).
+3. Borra el código que trae y pega todo el contenido de [`drive/Codigo.gs`](drive/Codigo.gs). Guarda (Ctrl+S).
+4. Arriba, en el selector de funciones, elige **crearClave** y pulsa **Ejecutar**.
+   Google pedirá permiso: *Revisar permisos* → tu cuenta → *Configuración avanzada* →
+   *Ir a Respaldo GitHub (no seguro)* → *Permitir*. (Sale "no seguro" porque el script es tuyo
+   y Google no lo ha revisado.)
+5. Abajo, en el *Registro de ejecución*, aparece tu clave. Cópiala y guárdala en GitHub como
+   secreto `DRIVE_APP_CLAVE`.
+6. Pulsa **Implementar → Nueva implementación**. En el engranaje elige **Aplicación web**.
+   - *Ejecutar como*: **Yo**
+   - *Quién tiene acceso*: **Cualquier usuario**
+7. Pulsa **Implementar**, copia la **URL de la aplicación web** (termina en `/exec`) y guárdala
+   en GitHub como secreto `DRIVE_APP_URL`.
+
+"Cualquier usuario" es necesario para que GitHub pueda llamarlo, pero sin la clave el script
+no hace nada.
 
 Listo. Pulsa **Run workflow** para el primer respaldo.
 
