@@ -1,0 +1,55 @@
+# Respaldo de GitHub en Google Drive
+
+Copia **todos tus repositorios** de GitHub (con todo su historial: ramas, tags y commits)
+a tu Google Drive, en la carpeta `Respaldo GitHub/<fecha>`. Cada repo queda como un
+archivo `.bundle` y la carpeta trae un `LEEME.txt` con el resumen.
+
+## Cómo hacer un respaldo (un clic)
+
+1. Abre **Actions → Respaldar GitHub en Google Drive**.
+2. Pulsa **Run workflow** → **Run workflow**.
+
+Además se hace una copia automática cada lunes a las 06:00 UTC. Para quitarla, borra el
+bloque `schedule` de `.github/workflows/respaldar.yml`.
+
+Para respaldar solo algunos repos, escribe sus nombres separados por coma en el campo
+del botón (por ejemplo `wakoo, prymebase`).
+
+## Configuración (solo una vez)
+
+La app necesita dos secretos en **Settings → Secrets and variables → Actions → New repository secret**.
+
+### 1. `BACKUP_GITHUB_TOKEN`: para leer tus repos
+
+1. Ve a https://github.com/settings/personal-access-tokens/new
+2. Nombre: `respaldo-drive`. Caducidad: la que prefieras (1 año, por ejemplo).
+3. **Repository access**: *All repositories*.
+4. **Permissions → Repository permissions → Contents**: *Read-only* (Metadata se marca sola).
+5. Genera el token, cópialo y guárdalo como secreto `BACKUP_GITHUB_TOKEN`.
+
+### 2. `RCLONE_DRIVE_TOKEN`: para escribir en tu Google Drive
+
+1. Instala rclone en tu computadora: https://rclone.org/downloads/
+   (en Mac: `brew install rclone`; en Windows: `winget install Rclone.Rclone`).
+2. En una terminal ejecuta:
+   ```
+   rclone authorize "drive"
+   ```
+3. Se abre el navegador: entra con tu cuenta de Google y acepta.
+4. La terminal muestra un texto entre `--->` y `<---End paste` que empieza por `{"access_token":...}`.
+   Copia ese texto completo (la línea con las llaves) y guárdalo como secreto `RCLONE_DRIVE_TOKEN`.
+
+Listo. Pulsa **Run workflow** para el primer respaldo.
+
+## Cómo recuperar un repo
+
+Descarga el `.bundle` de Drive y ejecuta:
+
+```
+git clone wakoo.bundle wakoo
+```
+
+## Notas
+
+- Los archivos guardados con Git LFS (si algún repo los usa) no se incluyen.
+- Cada respaldo es una carpeta nueva con fecha. Borra en Drive las que ya no necesites.

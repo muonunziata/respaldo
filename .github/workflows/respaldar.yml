@@ -1,0 +1,50 @@
+name: Respaldar GitHub en Google Drive
+
+on:
+  # Botón "Run workflow" en la pestaña Actions
+  workflow_dispatch:
+    inputs:
+      solo_repos:
+        description: "Solo estos repos (separados por coma). Vacío = todos"
+        required: false
+        default: ""
+  # Copia automática cada lunes a las 06:00 UTC. Borra estas dos líneas si no la quieres.
+  schedule:
+    - cron: "0 6 * * 1"
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar rclone
+        run: curl -fsSL https://rclone.org/install.sh | sudo bash
+
+      - name: Conectar con Google Drive
+        env:
+          RCLONE_DRIVE_TOKEN: ${{ secrets.RCLONE_DRIVE_TOKEN }}
+        run: |
+          if [ -z "$RCLONE_DRIVE_TOKEN" ]; then
+            echo "::error::Falta el secreto RCLONE_DRIVE_TOKEN. Mira el README."; exit 1
+          fi
+          mkdir -p ~/.config/rclone
+          {
+            echo "[gdrive]"
+            echo "type = drive"
+            echo "scope = drive"
+            echo "token = $RCLONE_DRIVE_TOKEN"
+          } > ~/.config/rclone/rclone.conf
+          rclone about gdrive: >/dev/null
+
+      - name: Respaldar repositorios
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_GITHUB_TOKEN }}
+          DRIVE_DESTINO: "gdrive:Respaldo GitHub"
+          SOLO_REPOS: ${{ inputs.solo_repos }}
+        run: ./scripts/respaldar.sh
