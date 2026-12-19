@@ -48,7 +48,7 @@ Instaladores y plugins/2026-12-19_0250/
   LEEME.txt           ← lista de lo copiado
 ```
 
-Toma la carpeta `instaladores/` de cada repo sin `old/` (las versiones anteriores). Usa los
+Toma la carpeta `instaladores/` (o `instalar/` o `instalador/`) de cada repo sin `old/` (las versiones anteriores). Usa los
 mismos tres secretos. Cada ejecución crea una carpeta nueva con fecha y hora; las anteriores
 se pueden borrar a mano.
 

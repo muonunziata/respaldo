@@ -9,7 +9,7 @@
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Releases/<repo>/<archivo>
 #       los archivos de la última release de GitHub de cada repo, si tiene
 #
-# De cada repo se toma su carpeta "instaladores/" (sin "old/", que son versiones anteriores).
+# De cada repo se toma su carpeta "instaladores/" (o "instalar/" o "instalador/") (sin "old/", que son versiones anteriores).
 # Usa los mismos secretos que respaldar.sh: BACKUP_GITHUB_TOKEN, DRIVE_APP_URL, DRIVE_APP_CLAVE.
 set -euo pipefail
 
@@ -24,7 +24,9 @@ if ((${#faltan[@]})); then
 fi
 DRIVE_APP_URL="$(tr -d '[:space:]' <<<"$DRIVE_APP_URL")"
 DRIVE_APP_CLAVE="$(tr -d '[:space:]' <<<"$DRIVE_APP_CLAVE")"
-CARPETA_INSTALADORES="${CARPETA_INSTALADORES:-instaladores}"
+# Nombres de carpeta que se buscan en cada repo (se usa la primera que exista).
+# magensystem usa "instalar/" y magenmail "instalador/".
+CARPETAS_INSTALADORES="${CARPETAS_INSTALADORES:-instaladores instalar instalador}"
 RAIZ="Instaladores y plugins"
 FECHA="$(date -u +%Y-%m-%d_%H%M)"
 TRABAJO="$(mktemp -d)"
@@ -134,8 +136,12 @@ while read -r repo; do
   nombre="${repo#*/}"
   echo "::group::$repo"
 
-  # 1) Carpeta "instaladores/" del repo (sin old/)
-  if gh api "repos/$repo/contents/$CARPETA_INSTALADORES" --silent 2>/dev/null; then
+  # 1) Carpeta "instaladores/" (o "instalar/", "instalador/") del repo (sin old/)
+  CARPETA_INSTALADORES=""
+  for c in $CARPETAS_INSTALADORES; do
+    if gh api "repos/$repo/contents/$c" --silent 2>/dev/null; then CARPETA_INSTALADORES="$c"; break; fi
+  done
+  if [[ -n "$CARPETA_INSTALADORES" ]]; then
     git="$TRABAJO/$nombre"
     url="https://x-access-token:${GH_TOKEN}@github.com/${repo}.git"
     if git clone --quiet --depth 1 --filter=blob:none --sparse "$url" "$git" \
