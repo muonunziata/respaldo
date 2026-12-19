@@ -1,0 +1,38 @@
+name: Copiar instaladores y plugins a Google Drive
+
+# Copia a "Respaldo GitHub/Instaladores y plugins/<fecha>" la última versión de
+# todos los instaladores (carpeta instaladores/ de cada repo, sin old/), todos los
+# plugins de WordPress y los archivos de la última release de cada repo.
+on:
+  # Botón "Run workflow" en la pestaña Actions
+  workflow_dispatch:
+    inputs:
+      solo_repos:
+        description: "Solo estos repos (separados por coma). Vacío = todos"
+        required: false
+        default: ""
+  # Se ejecuta también cuando Claude cambia esta herramienta en una rama claude/...
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/instaladores.yml
+      - scripts/instaladores.sh
+
+concurrency:
+  group: instaladores
+  cancel-in-progress: false
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Copiar instaladores y plugins
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_GITHUB_TOKEN }}
+          DRIVE_APP_URL: ${{ secrets.DRIVE_APP_URL }}
+          DRIVE_APP_CLAVE: ${{ secrets.DRIVE_APP_CLAVE }}
+          SOLO_REPOS: ${{ inputs.solo_repos }}
+        run: ./scripts/instaladores.sh
