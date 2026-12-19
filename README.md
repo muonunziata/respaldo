@@ -77,4 +77,4 @@ Descarga el `.zip` de Drive y descomprímelo. Para recuperar un repo con todo su
 ## Notas
 
 - Los archivos guardados con Git LFS (si algún repo los usa) no se incluyen.
-- Cada respaldo es una carpeta nueva con fecha. Borra en Drive las que ya no necesites.
+- Cada respaldo es una carpeta nueva con fecha. Solo se guardan las 4 más recientes.
