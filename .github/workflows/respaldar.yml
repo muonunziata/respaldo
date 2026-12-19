@@ -8,6 +8,10 @@ on:
         description: "Solo estos repos (separados por coma). Vacío = todos"
         required: false
         default: ""
+      incluir_historial:
+        description: "Guardar también el historial completo y todas las ramas (.bundle, ocupa más)"
+        type: boolean
+        default: false
   # Copia automática cada lunes a las 06:00 UTC. Borra estas dos líneas si no la quieres.
   schedule:
     - cron: "0 6 * * 1"
@@ -29,4 +33,10 @@ jobs:
           DRIVE_APP_URL: ${{ secrets.DRIVE_APP_URL }}
           DRIVE_APP_CLAVE: ${{ secrets.DRIVE_APP_CLAVE }}
           SOLO_REPOS: ${{ inputs.solo_repos }}
+          INCLUIR_HISTORIAL: ${{ inputs.incluir_historial || false }}
+          # Repos que se guardan por carpetas. En wakoo, cada subcarpeta de
+          # "proyectos" e "instaladores" va en su propio .zip.
+          DIVIDIR: "wakoo:proyectos,instaladores"
+          # Cuántos respaldos guardar en Drive. Los más antiguos van a la papelera. 0 = todos.
+          MANTENER: "4"
         run: ./scripts/respaldar.sh

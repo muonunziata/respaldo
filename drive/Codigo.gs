@@ -28,9 +28,27 @@ function doPost(e) {
     if (!clave || pedido.clave !== clave) return responder({ error: 'Clave incorrecta' });
 
     if (pedido.accion === 'carpeta') {
-      const principal = buscarOCrear(DriveApp.getRootFolder(), CARPETA_PRINCIPAL);
-      const carpeta = principal.createFolder(String(pedido.nombre));
+      // ruta: lista de carpetas dentro de "Respaldo GitHub", p. ej. ["2026-12-19_0600", "wakoo", "proyectos"]
+      const ruta = pedido.ruta || [pedido.nombre];
+      let carpeta = buscarOCrear(DriveApp.getRootFolder(), CARPETA_PRINCIPAL);
+      ruta.forEach(function (n) { carpeta = buscarOCrear(carpeta, String(n)); });
       return responder({ id: carpeta.getId(), url: carpeta.getUrl() });
+    }
+
+    if (pedido.accion === 'limpiar') {
+      // Manda a la papelera los respaldos automáticos más antiguos y deja los N más recientes.
+      // Solo toca carpetas con nombre de fecha de la app (AAAA-MM-DD_HHMM).
+      const mantener = Math.max(1, Number(pedido.mantener) || 0);
+      const principal = buscarOCrear(DriveApp.getRootFolder(), CARPETA_PRINCIPAL);
+      const nombres = [];
+      const it = principal.getFolders();
+      while (it.hasNext()) {
+        const f = it.next();
+        if (/^\d{4}-\d{2}-\d{2}_\d{4}$/.test(f.getName())) nombres.push(f);
+      }
+      nombres.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
+      const borradas = nombres.slice(mantener).map(function (f) { f.setTrashed(true); return f.getName(); });
+      return responder({ papelera: borradas });
     }
 
     if (pedido.accion === 'subida') {

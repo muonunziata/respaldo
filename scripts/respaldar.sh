@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
-# Respalda todos los repositorios de GitHub de la cuenta en Google Drive.
-# Cada repo se guarda como un archivo .bundle con todo su historial
-# (ramas, tags y commits). Para restaurarlo: git clone repo.bundle
+# Respalda tus repositorios de GitHub en Google Drive como archivos .zip.
+#
+#   Respaldo GitHub/<fecha>/<repo>.zip                 un zip por repositorio
+#   Respaldo GitHub/<fecha>/<repo>/...                 repos listados en DIVIDIR:
+#                                                      un zip por carpeta (y por proyecto)
+#   Respaldo GitHub/<fecha>/historial-git/<repo>.bundle (opcional) todo el historial y ramas
 #
 # Variables de entorno:
-#   GH_TOKEN         token de GitHub con permiso de lectura de tus repos
-#   DRIVE_APP_URL    dirección de la aplicación web de Apps Script (drive/Codigo.gs)
-#   DRIVE_APP_CLAVE  clave que generó la función crearClave
-#   SOLO_REPOS       (opcional) lista separada por comas para respaldar solo esos
+#   GH_TOKEN            token de GitHub con permiso de lectura de tus repos
+#   DRIVE_APP_URL       dirección de la aplicación web de Apps Script (drive/Codigo.gs)
+#   DRIVE_APP_CLAVE     clave que generó la función crearClave
+#   DIVIDIR             repos que se guardan por carpetas, p. ej.
+#                       "wakoo:proyectos,instaladores;otro-repo:apps"
+#                       (antes de ":" el repo; después, las carpetas cuyos
+#                       subcarpetas son proyectos y van en un zip cada una)
+#   SOLO_REPOS          (opcional) lista separada por comas para respaldar solo esos
+#   INCLUIR_HISTORIAL   "true" para guardar también un .bundle con todo el historial
+#   MANTENER            cuántos respaldos automáticos guardar (0 = todos)
 set -euo pipefail
 
 : "${GH_TOKEN:?Falta el secreto BACKUP_GITHUB_TOKEN}"
 : "${DRIVE_APP_URL:?Falta el secreto DRIVE_APP_URL}"
 : "${DRIVE_APP_CLAVE:?Falta el secreto DRIVE_APP_CLAVE}"
+DIVIDIR="${DIVIDIR:-}"
+INCLUIR_HISTORIAL="${INCLUIR_HISTORIAL:-false}"
+MANTENER="${MANTENER:-0}"
 FECHA="$(date -u +%Y-%m-%d_%H%M)"
 TRABAJO="$(mktemp -d)"
 trap 'rm -rf "$TRABAJO"' EXIT
@@ -24,12 +36,29 @@ puente() {
   curl -sSL --fail --retry 3 -H 'Content-Type: application/json' --data-binary "$cuerpo" "$DRIVE_APP_URL"
 }
 
-# Sube un archivo local a la carpeta de Drive. Reintenta una vez con una sesión nueva.
+# Deja en DESTINO el id de la carpeta de Drive para una ruta dentro de <fecha>. Guarda los ids ya pedidos.
+declare -A CARPETAS=()
+carpeta() {
+  local clave="$FECHA/$*" resp id
+  if [[ -z "${CARPETAS[$clave]:-}" ]]; then
+    resp="$(puente "$(jq -nc --arg f "$FECHA" '{accion:"carpeta", ruta:([$f] + $ARGS.positional)}' --args "$@")")"
+    id="$(jq -r '.id // empty' <<<"$resp")"
+    [[ -n "$id" ]] || { echo "No se pudo crear la carpeta $clave: $(jq -r '.error // .' <<<"$resp")" >&2; return 1; }
+    CARPETAS[$clave]="$id"
+    [[ $# -eq 0 ]] && CARPETA_URL="$(jq -r '.url' <<<"$resp")"
+  fi
+  DESTINO="${CARPETAS[$clave]}"
+}
+
+# subir ARCHIVO NOMBRE [CARPETA...]: sube un archivo a <fecha>/CARPETA.../NOMBRE.
 subir() {
-  local archivo="$1" nombre="$2" intento resp url
+  local archivo="$1" nombre="$2"; shift 2
+  carpeta "$@" || return 1
+  local destino="$DESTINO"
   local tamano; tamano="$(stat -c %s "$archivo")"
+  local intento resp url
   for intento in 1 2; do
-    resp="$(puente "$(jq -nc --arg n "$nombre" --arg c "$CARPETA" --argjson t "$tamano" \
+    resp="$(puente "$(jq -nc --arg n "$nombre" --arg c "$destino" --argjson t "$tamano" \
               '{accion:"subida", nombre:$n, carpeta:$c, tamano:$t}')")" || resp='{}'
     url="$(jq -r '.url // empty' <<<"$resp")"
     if [[ -z "$url" ]]; then
@@ -38,6 +67,7 @@ subir() {
     fi
     if curl -sS --fail -X PUT -H 'Content-Type: application/octet-stream' \
          --upload-file "$archivo" "$url" -o /dev/null; then
+      echo "  subido: $(IFS=/; echo "${*:+$*/}")$nombre ($(du -h "$archivo" | cut -f1))"
       return 0
     fi
     echo "Falló la subida de $nombre (intento $intento)" >&2
@@ -45,14 +75,57 @@ subir() {
   return 1
 }
 
+# zipear REPO_GIT RUTA_EN_REPO PREFIJO SALIDA: zip de una carpeta del repo (sin la ruta de delante).
+zipear() {
+  git -C "$1" archive --format=zip -9 --prefix="$3/" -o "$4" "HEAD:$2"
+}
+
+# Carpetas a dividir para un repo (vacío si no está en DIVIDIR).
+carpetas_a_dividir() {
+  local entrada
+  IFS=';' read -ra entradas <<<"$DIVIDIR"
+  for entrada in "${entradas[@]}"; do
+    if [[ "${entrada%%:*}" == "$1" ]]; then
+      tr ',' '\n' <<<"${entrada#*:}" | sed 's/^ *//; s/ *$//; /^$/d'
+    fi
+  done
+  return 0
+}
+
+respaldar_dividido() {
+  local git="$1" nombre="$2" dividir="$3" tipo modo obj ruta sub sueltos
+  # Archivos sueltos de la raíz
+  mapfile -t sueltos < <(git -C "$git" ls-tree HEAD | awk -F'\t' '$1 !~ / tree / {print $2}')
+  if ((${#sueltos[@]})); then
+    git -C "$git" archive --format=zip -9 --prefix="$nombre/" -o "$TRABAJO/z.zip" HEAD -- "${sueltos[@]}"
+    subir "$TRABAJO/z.zip" "archivos-raiz.zip" "$nombre" || return 1
+  fi
+  while IFS=$'\t' read -r info ruta; do
+    read -r modo tipo obj <<<"$info"
+    [[ "$tipo" == tree ]] || continue
+    if grep -qxF "$ruta" <<<"$dividir"; then
+      # Cada subcarpeta es un proyecto: un zip por proyecto dentro de la carpeta <ruta>
+      mapfile -t sueltos < <(git -C "$git" ls-tree "HEAD:$ruta" | awk -F'\t' '$1 !~ / tree / {print $2}')
+      if ((${#sueltos[@]})); then
+        git -C "$git" archive --format=zip -9 --prefix="$ruta/" -o "$TRABAJO/z.zip" "HEAD:$ruta" -- "${sueltos[@]}"
+        subir "$TRABAJO/z.zip" "_archivos-sueltos.zip" "$nombre" "$ruta" || return 1
+      fi
+      while IFS=$'\t' read -r info sub; do
+        read -r modo tipo obj <<<"$info"
+        [[ "$tipo" == tree ]] || continue
+        zipear "$git" "$ruta/$sub" "$sub" "$TRABAJO/z.zip"
+        subir "$TRABAJO/z.zip" "$sub.zip" "$nombre" "$ruta" || return 1
+      done < <(git -C "$git" ls-tree "HEAD:$ruta")
+    else
+      zipear "$git" "$ruta" "$ruta" "$TRABAJO/z.zip"
+      subir "$TRABAJO/z.zip" "$ruta.zip" "$nombre" || return 1
+    fi
+  done < <(git -C "$git" ls-tree HEAD)
+  rm -f "$TRABAJO/z.zip"
+}
+
 echo "Comprobando el puente con Drive..."
-resp="$(puente "$(jq -nc --arg n "$FECHA" '{accion:"carpeta", nombre:$n}')")"
-CARPETA="$(jq -r '.id // empty' <<<"$resp")"
-if [[ -z "$CARPETA" ]]; then
-  echo "::error::El puente con Drive respondió: $(jq -r '.error // .' <<<"$resp" 2>/dev/null || echo "$resp")"
-  exit 1
-fi
-CARPETA_URL="$(jq -r '.url' <<<"$resp")"
+carpeta || { echo "::error::El puente con Drive no responde bien. Revisa DRIVE_APP_URL y DRIVE_APP_CLAVE."; exit 1; }
 
 echo "Buscando tus repositorios..."
 if [[ -n "${SOLO_REPOS:-}" ]]; then
@@ -69,8 +142,9 @@ resumen="$TRABAJO/LEEME.txt"
 {
   echo "Respaldo de GitHub del $FECHA (UTC)"
   echo
-  echo "Cada archivo .bundle tiene un repositorio completo con todo su historial."
-  echo "Para recuperarlo: git clone NOMBRE.bundle"
+  echo "Cada .zip tiene los archivos de la rama principal del repositorio."
+  echo "Los repos grandes están en una carpeta, con un .zip por cada proyecto o carpeta."
+  [[ "$INCLUIR_HISTORIAL" == true ]] && echo "En historial-git/ está cada repo completo con todas sus ramas (git clone NOMBRE.bundle)."
   echo
 } > "$resumen"
 
@@ -78,24 +152,45 @@ while read -r repo; do
   [[ -z "$repo" ]] && continue
   nombre="${repo#*/}"
   echo "::group::$repo"
-  dir="$TRABAJO/$nombre.git"
-  if GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --mirror \
-       "https://x-access-token:${GH_TOKEN}@github.com/${repo}.git" "$dir" \
-     && git -C "$dir" bundle create "$TRABAJO/$nombre.bundle" --all \
-     && subir "$TRABAJO/$nombre.bundle" "$nombre.bundle"; then
-    tam=$(du -h "$TRABAJO/$nombre.bundle" | cut -f1)
-    echo "- $repo ($tam)" >> "$resumen"
-    ok=$((ok+1))
+  url="https://x-access-token:${GH_TOKEN}@github.com/${repo}.git"
+  git="$TRABAJO/$nombre.git"
+  dividir="$(carpetas_a_dividir "$nombre")"
+  exito=true
+  if [[ "$INCLUIR_HISTORIAL" == true ]]; then
+    GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --mirror "$url" "$git" || exito=false
   else
-    echo "::warning::No se pudo respaldar $repo"
-    fallos+=("$repo")
-    echo "- $repo: FALLÓ" >> "$resumen"
+    GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --bare --depth 1 "$url" "$git" || exito=false
   fi
-  rm -rf "$dir" "$TRABAJO/$nombre.bundle"
+  if $exito && ! git -C "$git" rev-parse -q --verify HEAD >/dev/null; then
+    echo "  (repo vacío)"; echo "- $repo: vacío" >> "$resumen"; rm -rf "$git"; ok=$((ok+1)); echo "::endgroup::"; continue
+  fi
+  if $exito; then
+    if [[ -n "$dividir" ]]; then
+      respaldar_dividido "$git" "$nombre" "$dividir" || exito=false
+    else
+      git -C "$git" archive --format=zip -9 --prefix="$nombre/" -o "$TRABAJO/$nombre.zip" HEAD \
+        && subir "$TRABAJO/$nombre.zip" "$nombre.zip" || exito=false
+    fi
+  fi
+  if $exito && [[ "$INCLUIR_HISTORIAL" == true ]]; then
+    git -C "$git" bundle create "$TRABAJO/$nombre.bundle" --all \
+      && subir "$TRABAJO/$nombre.bundle" "$nombre.bundle" historial-git || exito=false
+  fi
+  if $exito; then
+    echo "- $repo" >> "$resumen"; ok=$((ok+1))
+  else
+    echo "::warning::No se pudo respaldar $repo"; fallos+=("$repo"); echo "- $repo: FALLÓ" >> "$resumen"
+  fi
+  rm -rf "$git" "$TRABAJO/$nombre.zip" "$TRABAJO/$nombre.bundle"
   echo "::endgroup::"
 done <<<"$REPOS"
 
 subir "$resumen" "LEEME.txt" || true
+
+if [[ "$MANTENER" =~ ^[1-9][0-9]*$ ]] && ((${#fallos[@]} == 0)); then
+  resp="$(puente "$(jq -nc --argjson m "$MANTENER" '{accion:"limpiar", mantener:$m}')")" || resp='{}'
+  echo "Respaldos antiguos enviados a la papelera de Drive: $(jq -r '(.papelera // []) | join(", ") | if . == "" then "ninguno" else . end' <<<"$resp")"
+fi
 
 echo "Listo: $ok de $TOTAL repositorios respaldados en $CARPETA_URL"
 {

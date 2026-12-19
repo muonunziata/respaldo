@@ -1,8 +1,28 @@
 # Respaldo de GitHub en Google Drive
 
-Copia **todos tus repositorios** de GitHub (con todo su historial: ramas, tags y commits)
-a tu Google Drive, en la carpeta `Respaldo GitHub/<fecha>`. Cada repo queda como un
-archivo `.bundle` y la carpeta trae un `LEEME.txt` con el resumen.
+Copia **todos tus repositorios** de GitHub a tu Google Drive como archivos `.zip`, en la
+carpeta `Respaldo GitHub/<fecha>`:
+
+```
+Respaldo GitHub/2026-12-19_0600/
+  magenmail.zip
+  prymebase.zip
+  ...
+  wakoo/
+    proyectos/serenna.art.zip      ← un zip por proyecto
+    proyectos/prymebase.com.zip
+    instaladores/glamix.zip
+    wakoo.zip, docs.zip, ...       ← un zip por cada otra carpeta
+    archivos-raiz.zip
+  LEEME.txt
+```
+
+Los zips tienen los archivos de la rama principal. Si marcas *Guardar también el historial*,
+se añade `historial-git/<repo>.bundle` con todas las ramas y commits.
+
+Para cambiar qué repos se guardan por carpetas, edita `DIVIDIR` en
+`.github/workflows/respaldar.yml`. Se guardan los 4 respaldos más recientes; los anteriores
+van a la papelera de Drive (cámbialo con `MANTENER`).
 
 ## Cómo hacer un respaldo (un clic)
 
@@ -49,13 +69,10 @@ no hace nada.
 
 Listo. Pulsa **Run workflow** para el primer respaldo.
 
-## Cómo recuperar un repo
+## Cómo recuperar un proyecto
 
-Descarga el `.bundle` de Drive y ejecuta:
-
-```
-git clone wakoo.bundle wakoo
-```
+Descarga el `.zip` de Drive y descomprímelo. Para recuperar un repo con todo su historial
+(si activaste esa opción), descarga su `.bundle` y ejecuta `git clone wakoo.bundle wakoo`.
 
 ## Notas
 
