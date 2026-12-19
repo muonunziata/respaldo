@@ -38,7 +38,7 @@ puente() {
 # carpeta RUTA...: deja en DESTINO el id de "Respaldo GitHub/Instaladores y plugins/<fecha_hora>/RUTA...".
 declare -A CARPETAS=()
 carpeta() {
-  local clave="$*" resp id
+  local clave="/$*" resp id
   if [[ -z "${CARPETAS[$clave]:-}" ]]; then
     resp="$(puente "$(jq -nc --arg r "$RAIZ" --arg f "$FECHA" '{accion:"carpeta", ruta:([$r, $f] + $ARGS.positional)}' --args "$@")")"
     id="$(jq -r '.id // empty' <<<"$resp")"
