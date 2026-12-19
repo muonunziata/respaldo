@@ -35,6 +35,23 @@ bloque `schedule` de `.github/workflows/respaldar.yml`.
 Para respaldar solo algunos repos, escribe sus nombres separados por coma en el campo
 del botón (por ejemplo `wakoo, prymebase`).
 
+## Instaladores y plugins (un clic)
+
+**Actions → Copiar instaladores y plugins a Google Drive → Run workflow** deja en
+`Respaldo GitHub/Instaladores y plugins/<fecha>/` la última versión de todo lo instalable:
+
+```
+Instaladores y plugins/2026-12-19_0250/
+  Plugins/            ← todos los plugins de WordPress (zip con "Plugin Name:")
+  Instaladores/wakoo/ ← paquetes de sitios y demás, por proyecto
+  Releases/<repo>/    ← archivos de la última release de cada repo, si tiene
+  LEEME.txt           ← lista de lo copiado
+```
+
+Toma la carpeta `instaladores/` de cada repo sin `old/` (las versiones anteriores). Usa los
+mismos tres secretos. Cada ejecución crea una carpeta nueva con fecha y hora; las anteriores
+se pueden borrar a mano.
+
 ## Configuración (solo una vez)
 
 La app necesita tres secretos en **Settings → Secrets and variables → Actions → New repository secret**.
