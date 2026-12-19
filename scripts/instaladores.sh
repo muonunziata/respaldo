@@ -2,7 +2,8 @@
 # Reúne en Google Drive la última versión de todos los instaladores y plugins de tus repos.
 #
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Plugins/<archivo>.zip
-#       todos los plugins de WordPress (zip con "Plugin Name:"), en su última versión
+#       todos los plugins de WordPress (zip con "Plugin Name:"): solo la versión más nueva de
+#       cada uno, aunque esté en varios repos o en una release
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Instaladores/<repo>/<proyecto>/<archivo>
 #       el resto de instaladores (paquetes de sitios, datos...) de la carpeta "instaladores"
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Releases/<repo>/<archivo>
@@ -73,14 +74,31 @@ subir() {
   return 1
 }
 
-# es_plugin ZIP: verdadero si el zip es un plugin de WordPress (un .php con cabecera "Plugin Name:").
-es_plugin() {
-  local php cabecera
+# info_plugin ZIP: si el zip es un plugin de WordPress (un .php con cabecera "Plugin Name:"),
+# escribe "<archivo principal>|<nombre del plugin><TAB><versión>" y devuelve verdadero.
+info_plugin() {
+  local php cabecera nombre version
   while read -r php; do
     cabecera="$(unzip -p "$1" "$php" 2>/dev/null | head -c 8192 || true)"
-    grep -qiE '^[[:space:]/*#@]*Plugin Name:' <<<"$cabecera" && return 0
+    if grep -qiE '^[[:space:]/*#@]*Plugin Name:' <<<"$cabecera"; then
+      nombre="$(grep -iEm1 '^[[:space:]/*#@]*Plugin Name:' <<<"$cabecera" | sed -E 's/.*Plugin Name:[[:space:]]*//I; s/[[:space:]]*$//' || true)"
+      version="$(grep -iEm1 '^[[:space:]/*#@]*Version:' <<<"$cabecera" | sed -E 's/.*Version:[[:space:]]*//I; s/[[:space:]]*$//' || true)"
+      printf '%s|%s\t%s\n' "$php" "$nombre" "${version:-0}"
+      return 0
+    fi
   done < <(zipinfo -1 "$1" 2>/dev/null | grep -E '^([^/]+/)?[^/]+\.php$' || true)
   return 1
+}
+
+# Los plugins se juntan primero en PLUGINS y al final se sube solo la versión más nueva de cada uno
+# (si dos zips distintos tienen la misma versión, como Wakoo y Wakoo con Prymebase dentro, van los dos).
+PLUGINS="$TRABAJO/plugins"; mkdir -p "$PLUGINS"; n_cand=0
+# candidato ZIP NOMBRE ORIGEN INFO
+candidato() {
+  n_cand=$((n_cand+1))
+  local d="$PLUGINS/$n_cand"; mkdir -p "$d"
+  cp "$1" "$d/zip"
+  printf '%s\t%s\t%s\n' "$4" "$2" "$3" > "$d/info"   # clave, versión, nombre, origen
 }
 
 echo "Comprobando el puente con Drive..."
@@ -127,8 +145,9 @@ while read -r repo; do
         base="$(basename "$rel")"
         sub="$(dirname "$rel")"
         case "$base" in README*|readme*|.*) continue ;; esac
-        if [[ "$base" == *.zip ]] && es_plugin "$f"; then
-          subir "$f" "$base" Plugins && { echo "- Plugins/$base  (de $repo: $CARPETA_INSTALADORES/$rel)" >> "$lista"; n_plugins=$((n_plugins+1)); } || fallos=$((fallos+1))
+        # Los zips en partes (para hostings con límite de subida) se quedan con su proyecto.
+        if [[ "$base" == *.zip && "$base" != *parte* ]] && info="$(info_plugin "$f")"; then
+          candidato "$f" "$base" "$repo: $CARPETA_INSTALADORES/$rel" "$info"
         else
           ruta=(Instaladores "$nombre"); [[ "$sub" != "." ]] && IFS=/ read -ra partes <<<"$sub" && ruta+=("${partes[@]}")
           subir "$f" "$base" "${ruta[@]}" && { echo "- $(IFS=/; echo "${ruta[*]}")/$base" >> "$lista"; n_inst=$((n_inst+1)); } || fallos=$((fallos+1))
@@ -147,8 +166,8 @@ while read -r repo; do
     tag="$(jq -r .tag_name <<<"$rel_json")"
     while IFS=$'\t' read -r aid aname; do
       gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$TRABAJO/asset" || { fallos=$((fallos+1)); continue; }
-      if [[ "$aname" == *.zip ]] && es_plugin "$TRABAJO/asset"; then
-        subir "$TRABAJO/asset" "$aname" Plugins && { echo "- Plugins/$aname  (release $tag de $repo)" >> "$lista"; n_plugins=$((n_plugins+1)); } || fallos=$((fallos+1))
+      if [[ "$aname" == *.zip ]] && info="$(info_plugin "$TRABAJO/asset")"; then
+        candidato "$TRABAJO/asset" "$aname" "release $tag de $repo" "$info"
       else
         subir "$TRABAJO/asset" "$aname" Releases "$nombre" && { echo "- Releases/$nombre/$aname  ($tag)" >> "$lista"; n_rel=$((n_rel+1)); } || fallos=$((fallos+1))
       fi
@@ -157,6 +176,32 @@ while read -r repo; do
   fi
   echo "::endgroup::"
 done <<<"$REPOS"
+
+# Plugins: solo la versión más nueva de cada uno, sin copias idénticas.
+echo "::group::Plugins"
+{ echo; echo "Plugins (versión más nueva de cada uno):"; } >> "$lista"
+declare -A SUBIDO_NOMBRE=()
+subidos=()
+while IFS=$'\t' read -r clave; do
+  [[ -z "$clave" ]] && continue
+  mas_nueva="$(for d in "$PLUGINS"/*/; do IFS=$'\t' read -r k v _ <"$d/info"; [[ "$k" == "$clave" ]] && echo "$v" || true; done | sort -V | tail -1)"
+  for d in "$PLUGINS"/*/; do
+    IFS=$'\t' read -r k v base origen <"$d/info"
+    [[ "$k" == "$clave" && "$v" == "$mas_nueva" ]] || continue
+    repetido=false
+    for s in "${subidos[@]+"${subidos[@]}"}"; do cmp -s "$s" "$d/zip" && { repetido=true; break; }; done
+    $repetido && continue
+    nombre="$base"
+    [[ -n "${SUBIDO_NOMBRE[$nombre]:-}" ]] && nombre="${base%.zip}-${n_plugins}.zip"
+    if subir "$d/zip" "$nombre" Plugins; then
+      echo "- Plugins/$nombre  ${k#*|} $v  (de $origen)" >> "$lista"
+      subidos+=("$d/zip"); SUBIDO_NOMBRE[$nombre]=1; n_plugins=$((n_plugins+1))
+    else
+      fallos=$((fallos+1))
+    fi
+  done
+done < <(cat "$PLUGINS"/*/info 2>/dev/null | cut -f1 | sort -u)
+echo "::endgroup::"
 
 subir "$lista" "LEEME.txt" || true
 
