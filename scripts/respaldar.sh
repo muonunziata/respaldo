@@ -19,9 +19,17 @@
 #   MANTENER            cuántos respaldos automáticos guardar (0 = todos)
 set -euo pipefail
 
-: "${GH_TOKEN:?Falta el secreto BACKUP_GITHUB_TOKEN}"
-: "${DRIVE_APP_URL:?Falta el secreto DRIVE_APP_URL}"
-: "${DRIVE_APP_CLAVE:?Falta el secreto DRIVE_APP_CLAVE}"
+trap 'echo "::error::Se detuvo en la línea $LINENO del script: $BASH_COMMAND"' ERR
+faltan=()
+[[ -n "${GH_TOKEN:-}" ]] || faltan+=(BACKUP_GITHUB_TOKEN)
+[[ -n "${DRIVE_APP_URL:-}" ]] || faltan+=(DRIVE_APP_URL)
+[[ -n "${DRIVE_APP_CLAVE:-}" ]] || faltan+=(DRIVE_APP_CLAVE)
+if ((${#faltan[@]})); then
+  echo "::error::Faltan estos secretos en GitHub (Settings > Secrets and variables > Actions): ${faltan[*]}"
+  exit 1
+fi
+DRIVE_APP_URL="$(tr -d '[:space:]' <<<"$DRIVE_APP_URL")"
+DRIVE_APP_CLAVE="$(tr -d '[:space:]' <<<"$DRIVE_APP_CLAVE")"
 DIVIDIR="${DIVIDIR:-}"
 INCLUIR_HISTORIAL="${INCLUIR_HISTORIAL:-false}"
 MANTENER="${MANTENER:-0}"
@@ -125,14 +133,18 @@ respaldar_dividido() {
 }
 
 echo "Comprobando el puente con Drive..."
-carpeta || { echo "::error::El puente con Drive no responde bien. Revisa DRIVE_APP_URL y DRIVE_APP_CLAVE."; exit 1; }
+if ! carpeta 2>"$TRABAJO/err"; then
+  echo "::error::El puente con Drive respondió: $(head -c 300 "$TRABAJO/err" | tr '\n' ' ')"
+  exit 1
+fi
 
 echo "Buscando tus repositorios..."
 if [[ -n "${SOLO_REPOS:-}" ]]; then
   OWNER="$(gh api user --jq .login)"
   REPOS="$(tr ',' '\n' <<<"$SOLO_REPOS" | sed "s#^ *##; s# *\$##; /^\$/d; /\\//! s#^#$OWNER/#")"
 else
-  REPOS="$(gh api --paginate 'user/repos?affiliation=owner&per_page=100' --jq '.[].full_name')"
+  REPOS="$(gh api --paginate 'user/repos?affiliation=owner&per_page=100' --jq '.[].full_name')" \
+    || { echo "::error::No pude leer tu lista de repos. Revisa que BACKUP_GITHUB_TOKEN tenga acceso a todos los repositorios."; exit 1; }
 fi
 TOTAL=$(wc -l <<<"$REPOS")
 echo "Se van a respaldar $TOTAL repositorios en: $CARPETA_URL"
