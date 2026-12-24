@@ -48,6 +48,9 @@ Instaladores y plugins/2026-12-19_0250/
   LEEME.txt           ← lista de lo copiado
 ```
 
+Los zips van tal cual, listos para instalar. Los archivos sueltos (PDF, audios, videos) van comprimidos en un
+`<carpeta>-archivos.zip` por carpeta, que se descomprime en vez de instalarse.
+
 Toma la carpeta `instaladores/` (o `instalar/` o `instalador/`) de cada repo sin `old/` (las versiones anteriores). Usa los
 mismos tres secretos. Cada ejecución crea una carpeta nueva con fecha y hora; las anteriores
 se pueden borrar a mano.

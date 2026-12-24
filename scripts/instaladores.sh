@@ -5,7 +5,9 @@
 #       todos los plugins de WordPress (zip con "Plugin Name:"): solo la versión más nueva de
 #       cada uno, aunque esté en varios repos o en una release
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Instaladores/<repo>/<proyecto>/<archivo>
-#       el resto de instaladores (paquetes de sitios, datos...) de la carpeta "instaladores"
+#       el resto de instaladores (paquetes de sitios, datos...) de la carpeta "instaladores".
+#       Los zips van tal cual, listos para instalar. Lo que no es un zip (PDF, audios, videos)
+#       va comprimido en un solo <carpeta>-archivos.zip por carpeta.
 #   Respaldo GitHub/Instaladores y plugins/<fecha_hora>/Releases/<repo>/<archivo>
 #       los archivos de la última release de GitHub de cada repo, si tiene
 #
@@ -124,6 +126,7 @@ lista="$TRABAJO/LEEME.txt"
   echo "Plugins/       plugins de WordPress: Plugins > Añadir nuevo > Subir plugin. No cambies el nombre del zip."
   echo "Instaladores/  paquetes de sitios y otros instaladores, por repo y proyecto."
   echo "               Los paquetes de sitios se importan en Wakoo > Exportar / importar (primero el plugin Wakoo)."
+  echo "               Los *-archivos.zip no se instalan: llevan PDF, audios o videos y se descomprimen."
   echo "Releases/      archivos de la última release de cada repo, si la tiene."
   echo
   echo "Las versiones anteriores siguen en GitHub (carpeta instaladores/old de cada repo)."
@@ -151,6 +154,12 @@ while read -r repo; do
         base="$(basename "$rel")"
         sub="$(dirname "$rel")"
         case "$base" in README*|readme*|.*) continue ;; esac
+        # Los archivos sueltos se juntan en un zip por carpeta (abajo). Las guías se quedan legibles.
+        if [[ "$base" != *.zip && "$base" != LEEME* ]]; then
+          mkdir -p "$TRABAJO/sueltos/$sub"
+          mv "$f" "$TRABAJO/sueltos/$sub/$base"
+          continue
+        fi
         # Los zips en partes (para hostings con límite de subida) se quedan con su proyecto.
         if [[ "$base" == *.zip && "$base" != *parte* ]] && info="$(info_plugin "$f")"; then
           candidato "$f" "$base" "$repo: $CARPETA_INSTALADORES/$rel" "$info"
@@ -159,6 +168,23 @@ while read -r repo; do
           subir "$f" "$base" "${ruta[@]}" && { echo "- $(IFS=/; echo "${ruta[*]}")/$base" >> "$lista"; n_inst=$((n_inst+1)); } || fallos=$((fallos+1))
         fi
       done < <(find "$git/$CARPETA_INSTALADORES" -path "$git/$CARPETA_INSTALADORES/old" -prune -o -type f -print0 | sort -z)
+      # Un <carpeta>-archivos.zip por cada carpeta con archivos sueltos, junto a sus instaladores.
+      if [[ -d "$TRABAJO/sueltos" ]]; then
+        while IFS= read -r -d '' dir; do
+          [[ -n "$(find "$dir" -maxdepth 1 -type f -print -quit)" ]] || continue
+          sub="${dir#"$TRABAJO/sueltos"}"; sub="${sub#/}"
+          base="$(basename "${sub:-$nombre}")-archivos.zip"
+          ruta=(Instaladores "$nombre"); [[ -n "$sub" ]] && IFS=/ read -ra partes <<<"$sub" && ruta+=("${partes[@]}")
+          rm -f "$TRABAJO/sueltos.zip"
+          if (cd "$dir" && find . -maxdepth 1 -type f -printf '%f\n' | sort | zip -q "$TRABAJO/sueltos.zip" -@) \
+             && subir "$TRABAJO/sueltos.zip" "$base" "${ruta[@]}"; then
+            echo "- $(IFS=/; echo "${ruta[*]}")/$base  (comprimido: descomprímelo para usarlo)" >> "$lista"; n_inst=$((n_inst+1))
+          else
+            fallos=$((fallos+1))
+          fi
+        done < <(find "$TRABAJO/sueltos" -type d -print0 | sort -z)
+        rm -rf "$TRABAJO/sueltos" "$TRABAJO/sueltos.zip"
+      fi
       [[ -f "$git/$CARPETA_INSTALADORES/README.md" ]] && subir "$git/$CARPETA_INSTALADORES/README.md" "LEEME-$nombre.md" Instaladores || true
     else
       echo "::warning::No pude descargar $repo"; fallos=$((fallos+1))
